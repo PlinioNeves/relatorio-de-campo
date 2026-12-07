@@ -949,7 +949,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <button class="tab" data-tab="history" type="button">Histórico</button>
     </div>
   </div>
-  <div style="text-align:center; font-size:9px; color:#7c8280; background:var(--dark); padding:3px 0 5px; letter-spacing:.02em;">JPSoluçõesIntegradas.10/26v24</div>
+  <div style="text-align:center; font-size:9px; color:#7c8280; background:var(--dark); padding:3px 0 5px; letter-spacing:.02em;">JPSoluçõesIntegradas.10/26v25</div>
 
   <!-- FORM SCREEN -->
   <div class="screen" id="screen-form">
@@ -2392,7 +2392,7 @@ document.addEventListener('DOMContentLoaded', function(){
         ${renderReportItemsHtml()}
       </div>
       ${renderParecerReportHtml()}
-      <div id="reportFoot" class="report-foot">Gerado em ${new Date().toLocaleDateString('pt-BR')} · JPSoluçõesIntegradas.10/26v24</div>
+      <div id="reportFoot" class="report-foot">Gerado em ${new Date().toLocaleDateString('pt-BR')} · JPSoluçõesIntegradas.10/26v25</div>
     `;
     $('reportContainer').innerHTML = html;
 
@@ -2842,7 +2842,7 @@ document.addEventListener('DOMContentLoaded', function(){
         pdf.addImage(LOGO_MAIS_PROD, 'PNG', pw - margin - footerLogoWMp, footerLogoY, footerLogoWMp, footerLogoH, 'LOGO_MP');
         pdf.setFontSize(7);
         pdf.setTextColor(150, 150, 150);
-        pdf.text('JPSoluçõesIntegradas.10/26v24', pw / 2, ph - 4, {align:'center'});
+        pdf.text('JPSoluçõesIntegradas.10/26v25', pw / 2, ph - 4, {align:'center'});
       }
 
       const d = getFormData();
@@ -3063,15 +3063,33 @@ window.GPS = (function(){
   function precisao(g){ return (g && g.acc) ? ' (±' + Math.round(g.acc) + ' m)' : ''; }
   function linkMapa(g){ return 'https://www.google.com/maps/search/?api=1&query=' + g.lat.toFixed(6) + ',' + g.lng.toFixed(6); }
   // pega a posição do aparelho agora (resolve null se não conseguir)
-  function agora(){
+  function pedir(alta, espera){
     return new Promise(resolve => {
-      if (!navigator.geolocation){ resolve(null); return; }
       navigator.geolocation.getCurrentPosition(
         p => resolve({lat:p.coords.latitude, lng:p.coords.longitude, acc:p.coords.accuracy, origem:'aparelho', em:new Date().toISOString()}),
-        () => resolve(null),
-        {enableHighAccuracy:true, timeout:20000, maximumAge:30000}
+        e => resolve({erro: (e && e.code) || 2}),
+        {enableHighAccuracy:alta, timeout:espera, maximumAge:60000}
       );
     });
+  }
+  // devolve {lat,lng,acc,...} ou {erro: 1 permissão negada | 2 GPS desligado/sem sinal | 3 demorou | 9 sem suporte}
+  async function agora(){
+    if (!window.isSecureContext) return {erro:8};
+    if (!navigator.geolocation) return {erro:9};
+    let r = await pedir(true, 15000);
+    if (r.erro && r.erro !== 1) r = await pedir(false, 15000);   // sem sinal de GPS: tenta pela rede
+    return r;
+  }
+  // já tem permissão? (para começar a buscar antes da foto sem abrir aviso por cima da câmera)
+  async function permitido(){
+    try{ const st = await navigator.permissions.query({name:'geolocation'}); return st.state === 'granted'; }catch(e){ return false; }
+  }
+  function motivo(erro){
+    if (erro === 1) return 'Localização bloqueada. Toque no cadeado ao lado do endereço (ou em Configurações do app) > Permissões > Localização > Permitir.';
+    if (erro === 3) return 'O GPS demorou para responder. Vá para céu aberto e toque em Tentar de novo.';
+    if (erro === 8) return 'Abra o app pelo ícone instalado (ou pelo endereço https) para usar a localização.';
+    if (erro === 9) return 'Este navegador não oferece localização.';
+    return 'GPS desligado ou sem sinal. Ligue a Localização do celular e toque em Tentar de novo.';
   }
   // lê a localização gravada dentro da foto (EXIF), quando existir
   async function daFoto(arquivo){
@@ -3108,7 +3126,7 @@ window.GPS = (function(){
     }catch(e){}
     return null;
   }
-  return {formatar, precisao, linkMapa, agora, daFoto};
+  return {formatar, precisao, linkMapa, agora, daFoto, permitido, motivo};
 })();
 </script>
 <!-- ===== EDITOR DE FOTO: folha que abre depois de tirar/escolher a foto ===== -->
@@ -3183,6 +3201,7 @@ window.GPS = (function(){
   let gpsFoto = null;              // localização desta foto
   let gpsPedido = null;            // posição pedida ao tocar na câmera (chega enquanto a foto é tirada)
   let gpsSessao = 0;               // evita que uma resposta atrasada caia na foto errada
+  let gpsErro = 0;
   function mostrarGps(estado){
     $('feGps').style.display = 'flex';
     const txt = $('feGpsTexto'), btn = $('feGpsBtn');
@@ -3192,8 +3211,8 @@ window.GPS = (function(){
       txt.textContent = GPS.formatar(gpsFoto) + GPS.precisao(gpsFoto) + (gpsFoto.origem === 'foto' ? ' · da foto' : '');
       btn.textContent = 'Atualizar';
     } else {
-      txt.textContent = estado === 'falhou' ? 'Localização não disponível (verifique se o GPS e a permissão estão ligados).' : 'Sem localização';
-      btn.textContent = 'Usar local atual';
+      txt.textContent = estado === 'falhou' ? GPS.motivo(gpsErro) : 'Sem localização';
+      btn.textContent = estado === 'falhou' ? 'Tentar de novo' : 'Usar local atual';
     }
   }
   async function buscarLocalAtual(){
@@ -3201,8 +3220,8 @@ window.GPS = (function(){
     mostrarGps('buscando');
     const g = await GPS.agora();
     if (sessao !== gpsSessao) return;
-    if (g) gpsFoto = g;
-    mostrarGps(g ? 'ok' : 'falhou');
+    if (g && !g.erro) gpsFoto = g; else gpsErro = g ? g.erro : 2;
+    mostrarGps(g && !g.erro ? 'ok' : 'falhou');
   }
   $('feGpsBtn').addEventListener('click', buscarLocalAtual);
   let historico = [];              // pilha para "Desfazer"
@@ -3411,11 +3430,15 @@ window.GPS = (function(){
         gpsFoto = daFoto;
         mostrarGps(daFoto ? 'ok' : 'sem');
       } else {
-        // câmera: a posição foi pedida no toque do botão; espera chegar
+        // câmera: usa a posição pedida no toque do botão (se já havia permissão); senão pede agora, com o app na tela
         const sessao = gpsSessao;
         mostrarGps('buscando');
-        const g = await (pedido || GPS.agora());
-        if (sessao === gpsSessao){ gpsFoto = g; mostrarGps(g ? 'ok' : 'falhou'); }
+        let g = pedido ? await pedido : null;
+        if (!g || g.erro) g = await GPS.agora();
+        if (sessao === gpsSessao){
+          if (g && !g.erro){ gpsFoto = g; mostrarGps('ok'); }
+          else { gpsErro = g ? g.erro : 2; mostrarGps('falhou'); }
+        }
       }
     } catch (err) {
       console.error('Erro ao processar foto da ' + origem + ':', err);
@@ -3442,7 +3465,7 @@ window.GPS = (function(){
   // use estas duas funções nos seus botões (ex.: ícones da barra inferior)
   window.abrirSeletorFoto = function(origem){
     // na câmera, já começa a pegar a localização enquanto a foto é tirada
-    gpsPedido = origem === 'galeria' ? null : GPS.agora();
+    gpsPedido = origem === 'galeria' ? null : GPS.permitido().then(ok => ok ? GPS.agora() : null);
     $(origem === 'galeria' ? 'feInputGaleria' : 'feInputFoto').click();
   };
 })();
