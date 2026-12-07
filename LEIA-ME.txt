@@ -1,4 +1,4 @@
-RELATÓRIO DE CAMPO — APP PARA CELULAR (v23)
+RELATÓRIO DE CAMPO — APP PARA CELULAR (v24)
 ============================================
 
 ESTA PASTA É O APP. Publique TODOS os arquivos dela juntos, sem renomear nada:
@@ -23,7 +23,7 @@ INSTALAR NO CELULAR
 
 ATUALIZAR O APP DEPOIS
 1. No repositório, envie o novo index.html por cima do antigo ("Add file" > "Upload files").
-2. Em sw.js, troque a linha  const VERSAO = 'v23';  pelo número novo (ex.: 'v24').
+2. Em sw.js, troque a linha  const VERSAO = 'v24';  pelo número novo (ex.: 'v25').
 Os celulares recebem a versão nova na próxima vez que abrirem o app com internet.
 
 ANTES DE TROCAR PARA O APP INSTALADO
